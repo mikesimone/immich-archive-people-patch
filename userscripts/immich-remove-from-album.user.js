@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Immich: remove from album in "Appears in"
 // @namespace    https://github.com/mikesimone/immich-remove-from-album
-// @version      1.0.1
+// @version      1.0.2
 // @description  Adds a remove button to each album in the asset detail panel's "Appears in" list, so a misfiled photo can be pulled out of one album without opening that album. Undo included.
 // @author       mikesimone
 // @license      MIT
@@ -254,7 +254,15 @@
 
   const start = () => {
     if (!looksLikeImmich()) return;
-    document.head.appendChild(style);
+    // Immich 4.x serves a CSP whose style-src blocks inline <style> elements; a constructed
+    // stylesheet is CSSOM, which CSP does not restrict. <style> only as a fallback for old browsers.
+    if ('adoptedStyleSheets' in document && typeof CSSStyleSheet.prototype.replaceSync === 'function') {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(style.textContent);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    } else {
+      document.head.appendChild(style);
+    }
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
     schedule();
   };

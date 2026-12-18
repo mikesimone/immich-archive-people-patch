@@ -102,6 +102,27 @@ across restarts and upgrades.
   patch's own restart re-triggers the watcher, but each converges (finds its target already
   applied and stops) within a few passes rather than looping.
 
+## Immich 4.0 notes
+
+Checked against the v4.0.0 source (2026-12-18), not yet against a live 4.0 container. The backend
+targets (`person.repository`, `timeline.service`, `asset.repository`, `utils/database`) and the person
+page's `{visibility: Timeline, personId, ...}` literal are unchanged from 3.4.3, so the existing 3.4.x
+pattern sets should still match. Run each script with `--dry-run` after upgrading to confirm.
+
+What 4.0 does change is helmet, now on by default, with a Content-Security-Policy that only runs inline
+`<script>`/`<style>` blocks whose sha256 is listed in `/build/www/.csp.json` (merged into the policy at
+server start). Two consequences, both handled:
+
+- The frontend patch rewrites SvelteKit's inline bootstrap script in `index.html` (it imports the renamed
+  entry chunk). Without a matching hash the browser refuses to run it and the web UI is a blank page.
+  `csp_manifest.py` adds the new hash to `.csp.json` before `index.html` is written; the script's existing
+  restart makes the server read it. Pre-4.0 images have no `.csp.json` and are left alone.
+- The remove-from-album add-on used to inject a `<style>` element, which the CSP blocks (the button would
+  show unstyled). It now uses a constructed stylesheet (`document.adoptedStyleSheets`), which CSP does not
+  restrict. Its `<script src="/custom/...">` tag is same-origin and allowed by `script-src 'self'`.
+
+Both behaviours were checked in headless Chromium against the same CSP shape; not yet on a real 4.0 build.
+
 ## Install
 
 ```

@@ -64,6 +64,8 @@ import tempfile
 import os
 import time
 
+import csp_manifest
+
 WWW_ROOT = "/build/www"
 NODES_DIR = f"{WWW_ROOT}/_app/immutable/nodes"
 INDEX_HTML = f"{WWW_ROOT}/index.html"
@@ -101,6 +103,10 @@ def write_file(container: str, container_path: str, content: str, tmpdir: str) -
     with open(local_path, "w", encoding="utf-8") as f:
         f.write(content)
     sh(["docker", "cp", local_path, f"{container}:{container_path}"])
+
+
+def file_exists(container: str, container_path: str) -> bool:
+    return subprocess.run(["docker", "exec", container, "test", "-f", container_path]).returncode == 0
 
 
 def recompress(container: str, container_path: str) -> None:
@@ -191,6 +197,14 @@ def main() -> int:
                     new_index_content = index_content.replace(old_basename, new_basename)
                     if new_index_content == index_content:
                         log(f"FAIL: index.html matched by grep for {old_basename!r} but string replace made no change -- unexpected, aborting.")
+                        return 1
+                    # Immich 4.x: the renamed entry chunk is imported by an inline script whose
+                    # sha256 must be in the CSP manifest, or the browser won't boot the app.
+                    # Update the manifest first, so a failure leaves index.html untouched.
+                    try:
+                        csp_manifest.sync(container, new_index_content, tmpdir, read_file, write_file, file_exists, log)
+                    except (ValueError, subprocess.CalledProcessError) as e:
+                        log(f"FAIL: couldn't update the CSP hash manifest ({e}); leaving index.html unchanged.")
                         return 1
                     write_file(container, INDEX_HTML, new_index_content, tmpdir)
                     recompress(container, INDEX_HTML)
