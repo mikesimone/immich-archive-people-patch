@@ -198,3 +198,10 @@ MIT.
   button next to each album in the asset viewer's "Appears in" list, so a misfiled photo can leave one album without
   opening it. The patch serves the script from Immich's own index.html (every browser gets it, nothing to install);
   the watcher re-applies it after restarts and upgrades. Stopgap until the upstream web change lands.
+- **`patch_immich_search_hidden_albums.py`** (backend, Immich 4.0.x): put `#hide-from-search` in an album's
+  description and its assets stop showing up in normal web and phone searches (smart, filename, description, path, OCR).
+  Add the word `+all` to a search to include them: `+all dog on a beach`. Removing the text from the description undoes
+  it at once, no restart. Searches made with an API key, or that name an album, asset id or checksum, are never
+  narrowed, and "find similar" from a hidden photo still finds hidden photos. An asset in both a hidden and a normal
+  album is hidden. The watcher re-applies it. Tested against a v4.0.1 server built from source with 70,000 synthetic
+  assets, over the real HTTP API; the phone app itself was not run (its request shape was).

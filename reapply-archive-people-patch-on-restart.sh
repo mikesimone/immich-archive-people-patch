@@ -31,6 +31,7 @@ FRONTEND_PATCH_SCRIPT="$SCRIPT_DIR/patch_immich_archive_people_frontend.py"
 PARTNERS_PATCH_SCRIPT="$SCRIPT_DIR/patch_immich_archive_partners.py"
 SEARCH_PATCH_SCRIPT="$SCRIPT_DIR/patch_immich_archive_search.py"
 REMOVE_FROM_ALBUM_PATCH_SCRIPT="$SCRIPT_DIR/patch_immich_remove_from_album.py"
+HIDDEN_ALBUMS_PATCH_SCRIPT="$SCRIPT_DIR/patch_immich_search_hidden_albums.py"
 
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 
@@ -72,6 +73,11 @@ while read -r _; do
         log "search patch check/apply completed successfully"
     else
         log "SEARCH PATCH FAILED -- see output above. Search (phone and web) will skip archived photos again unless 'Search archives' is ticked. Needs a human to check what upstream Immich changed."
+    fi
+    if python3 "$HIDDEN_ALBUMS_PATCH_SCRIPT" --container "$IMMICH_CONTAINER"; then
+        log "hidden-albums patch check/apply completed successfully"
+    else
+        log "HIDDEN-ALBUMS PATCH FAILED -- see output above. Albums described #hide-from-search show up in normal searches again. Needs a human to check what upstream Immich changed."
     fi
     if python3 "$FRONTEND_PATCH_SCRIPT" --container "$IMMICH_CONTAINER"; then
         log "frontend patch check/apply completed successfully"
