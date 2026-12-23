@@ -22,13 +22,18 @@ An asset in both a hidden album and a normal one is hidden.
 Both request shapes are covered: the flat fields that web and mobile 4.0 send, and the 4.0
 `filter` shape they are expected to move to.
 
+STATUS: not in use since 2026-12-22 (Pacific), and reapply-archive-people-patch-on-restart.sh does not
+run it. API-key clients are exempt by design, so it didn't help an app that searches with a key; those
+can exclude albums themselves with the 4.0 filter (see README). To use it again, run it and restore its
+block in the watcher script (added in commit 78b19e8).
+
 Same rules as the sibling patches: exact text replacement against compiled output, every pattern in
-every file must match its exact count or nothing is written (loud FAIL), a marker line makes it
-idempotent, and reapply-archive-people-patch-on-restart.sh re-runs it after every start.
+every file must match its exact count or nothing is written (loud FAIL), and a marker line makes it
+idempotent. --revert undoes exactly those replacements under the same rules.
 
-    python3 patch_immich_search_hidden_albums.py [--container immich_server] [--no-restart] [--dry-run]
+    python3 patch_immich_search_hidden_albums.py [--container immich_server] [--revert] [--no-restart] [--dry-run]
 
-Exits 0 if already patched or newly patched, 1 if upstream code changed or on error.
+Exits 0 if already in the wanted state or newly changed, 1 if the code doesn't match or on error.
 """
 import argparse
 import os
@@ -189,6 +194,7 @@ def log(msg: str) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--container", default="immich_server")
+    ap.add_argument("--revert", action="store_true", help="remove the patch instead of applying it")
     ap.add_argument("--no-restart", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
@@ -203,12 +209,17 @@ def main() -> int:
                 return 1
             with open(local, encoding="utf-8") as f:
                 content[path] = f.read()
-        todo = [path for path in content if not content[path].startswith(MARKER)]
+        todo = [path for path in content if content[path].startswith(MARKER) == a.revert]
+        if a.revert:
+            # Service first: it calls a method that the reverted repository no longer has.
+            todo.reverse()
         if not todo:
-            log(f"already patched ({a.container} needs no change)")
+            log(f"{'not patched' if a.revert else 'already patched'} ({a.container} needs no change)")
             return 0
         chosen = None
-        for version, patches in VARIANTS:
+        for version, forward in VARIANTS:
+            patches = forward if not a.revert else {
+                path: [(desc, new, old, exp) for desc, old, new, exp in entries] for path, entries in forward.items()}
             misfits = [
                 f"{os.path.basename(path)}: {desc!r} matched {content[path].count(old)}, expected {exp}"
                 for path in todo
@@ -229,21 +240,21 @@ def main() -> int:
         for path in todo:
             for desc, old, new, exp in patches[path]:
                 content[path] = content[path].replace(old, new)
-                log(f"  {os.path.basename(path)}: {desc}: {exp} occurrence(s) patched")
+                log(f"  {os.path.basename(path)}: {desc}: {exp} occurrence(s) {'reverted' if a.revert else 'patched'}")
         if a.dry_run:
-            log(f"[dry-run] would write the patch and restart={not a.no_restart}")
+            log(f"[dry-run] would {'revert' if a.revert else 'write'} the patch and restart={not a.no_restart}")
             return 0
         # Repository first: it is harmless on its own, while a patched service needs its new method.
         for path in todo:
             local = os.path.join(tmp, os.path.basename(path))
             with open(local, "w", encoding="utf-8") as f:
-                f.write(MARKER + content[path])
+                f.write(content[path].removeprefix(MARKER) if a.revert else MARKER + content[path])
             try:
                 subprocess.run(["docker", "cp", local, f"{a.container}:{path}"], check=True)
             except subprocess.CalledProcessError as e:
-                log(f"FAIL: couldn't copy the patched {path} back into {a.container}: {e}")
+                log(f"FAIL: couldn't copy the changed {path} back into {a.container}: {e}")
                 return 1
-        log(f"patched {a.container}")
+        log(f"{'reverted' if a.revert else 'patched'} {a.container}")
         if a.no_restart:
             log("--no-restart: the running process keeps the old code until restarted")
         else:
